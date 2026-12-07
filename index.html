@@ -3059,7 +3059,9 @@ function goHome() {
 }
 
 let startBusy = false;
+let startToken = 0;
 function startPlay() {
+  const tok = ++startToken;
   const word = ($('roomInput').value || '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 4);
   $('roomInput').value = word;
   if (word.length !== 4) { $('startErr').textContent = 'الكلمة لازم ٤ حروف/أرقام'; return; }
@@ -3074,6 +3076,7 @@ function startPlay() {
   try { history.replaceState(null, '', location.pathname + location.search + '#c=' + word); } catch (e) {}
   try { sessionStorage.setItem(SESSION_KEY, JSON.stringify({ code: word })); } catch (e) {}
   Net.start(word).then(() => {
+    if (tok !== startToken) return;
     startBusy = false;
     $('btnPlay').disabled = false;
     if (Net.role === 'host') {
@@ -3081,6 +3084,7 @@ function startPlay() {
       $('startPill').querySelector('.dot').className = 'dot wait';
     }
   }).catch((err) => {
+    if (tok !== startToken) return;
     startBusy = false;
     $('btnPlay').disabled = false;
     const r = (err && (err.message || err.type)) || '';
@@ -3151,8 +3155,10 @@ function boot() {
     if (!h) return;
     const w = h[1].toUpperCase().replace(/[^A-Z0-9]/g, '');
     if (w.length !== 4) return;
-    if (startBusy || G.active || Net.open) return;
+    if (G.active || Net.open) return;
     if (($('roomInput').value || '').toUpperCase() === w) return;
+    Net._resetPeer();
+    startBusy = false;
     $('roomInput').value = w;
     startPlay();
   });
