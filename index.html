@@ -227,7 +227,7 @@ html,body{margin:0;height:100%;overflow:hidden;background:#07080f;color:var(--tx
     <button id="atkBtn">اضرب<span class="cd"></span></button>
   </div>
 
-  <!-- ================= home ================= -->
+  <!-- ================= start ================= -->
   <div class="screen on" id="s-home">
     <div class="brand">
       <h1>ساحة الذهب</h1>
@@ -236,43 +236,18 @@ html,body{margin:0;height:100%;overflow:hidden;background:#07080f;color:var(--tx
     </div>
     <div class="spacer"></div>
     <div class="stack">
-      <button class="btn" id="btnCreate">اعمل غرفة</button>
-      <button class="btn ghost" id="btnJoin">ادخل بكود</button>
-      <div class="hint">صاحبك هيدخل بنفس الكود من موبايله</div>
+      <input class="code-input" id="roomInput" maxlength="4" inputmode="text" autocomplete="off"
+             spellcheck="false" autocapitalize="characters" placeholder="MOON">
+      <button class="btn" id="btnPlay">يلا نلعب</button>
+      <div style="text-align:center">
+        <span class="pill" id="startPill"><span class="dot wait"></span><span id="startPillTxt">اكتب الكلمة وابدأ</span></span>
+      </div>
+      <div class="hint">اكتبوا نفس الكلمة انت وصاحبك · واحد يكتبها ويستنى والتاني يكتبها ويلعب</div>
+      <button class="btn ghost small" id="btnCopyLink">انسخ اللينك</button>
+      <div class="err" id="startErr"></div>
     </div>
     <div class="spacer"></div>
     <div class="hint" style="opacity:.6">لعبة اتنين أونلاين · مفيش تحميل · افتح اللينك من الموبايل</div>
-  </div>
-
-  <!-- ================= join ================= -->
-  <div class="screen" id="s-join">
-    <div class="head" style="margin-top:6vh"><h2>اكتب الكود</h2><p>خد الكود من صاحبك اللي عمل الغرفة</p></div>
-    <div class="stack">
-      <input class="code-input" id="joinCode" maxlength="6" inputmode="text" autocomplete="off"
-             spellcheck="false" placeholder="ABC123">
-      <button class="btn" id="btnDoJoin">دخول الغرفة</button>
-      <button class="btn ghost small" id="btnJoinBack">رجوع</button>
-      <div class="err" id="joinErr"></div>
-    </div>
-    <div class="spacer"></div>
-  </div>
-
-  <!-- ================= lobby ================= -->
-  <div class="screen" id="s-lobby">
-    <div class="head" style="margin-top:4vh"><h2>الغرفة جاهزة</h2><p>قول الكود لصاحبك يدخل بيه</p></div>
-    <div class="roomcode" id="roomCode"><span>-</span><span>-</span><span>-</span><span>-</span><span>-</span><span>-</span></div>
-    <div style="text-align:center;margin:10px 0 4px">
-      <span class="pill" id="lobbyPill"><span class="dot wait"></span><span id="lobbyPillTxt">مستنيين صاحبك…</span></span>
-    </div>
-    <div id="biomeWrap" class="hidden" style="margin-top:auto">
-      <div class="head" style="margin:6px 0 0"><p style="font-size:13px;color:var(--dim)">اختار الساحة اللي هتلعبوا فيها</p></div>
-      <div class="biomes" id="biomeRow"></div>
-    </div>
-    <div class="spacer"></div>
-    <div class="stack">
-      <button class="btn ghost small" id="btnCopy">انسخ الكود</button>
-      <button class="btn ghost small" id="btnCancelRoom">إلغاء</button>
-    </div>
   </div>
 
   <!-- ================= character select ================= -->
@@ -280,6 +255,10 @@ html,body{margin:0;height:100%;overflow:hidden;background:#07080f;color:var(--tx
     <div class="head"><h2>اختار شخصيتك</h2><p>كل واحد ليه سرعته وصحته وضرره</p></div>
     <div class="opp" id="oppPick"><span class="dot wait"></span><span id="oppPickTxt">صاحبك لسه بيختار…</span></div>
     <div class="opp" id="arenaLine" style="margin-top:-6px"><span class="dot ok"></span><span>الساحة: غابة</span></div>
+    <div id="biomeWrap" class="hidden" style="margin:0 0 4px">
+      <div class="head" style="margin:2px 0 0"><p style="font-size:13px;color:var(--dim)">اختار الساحة اللي هتلعبوا فيها</p></div>
+      <div class="biomes" id="biomeRow"></div>
+    </div>
     <div class="grid" id="charGrid"></div>
     <div class="hint" style="margin:10px 0 0;font-size:11.5px;opacity:.8">
       <span style="color:#4be2a0">■</span> صحة &nbsp; <span style="color:#79b8ff">■</span> سرعة &nbsp;
@@ -1468,14 +1447,31 @@ function drawMinimap(mctx, players, localIdx) {
 /* =========================================================================
    net: PeerJS transport (public cloud signaling, direct P2P data channel)
    ========================================================================= */
-const PEER_PREFIX = 'goldarena-v3-';
+/* =========================================================================
+   net: PeerJS transport (public cloud signaling, direct P2P data channel)
+
+   No host/guest buttons and no code to carry across apps. Both phones type the
+   same short word. Both try to claim the same peer id "<prefix><WORD>-a":
+     - whoever claims it is A (the game host) and just waits for a connection;
+     - whoever gets "unavailable-id" is B and dials A's id, retrying every 2s
+       for 90s instead of failing at once.
+   A keeps listening after a connection drops, so the other side can come back.
+   ========================================================================= */
+const PEER_PREFIX = 'goldarena-v4-';
+const RETRY_MS = 2000;
+const RETRY_WINDOW_MS = 90000;
+const SESSION_KEY = 'ga.word.v4';
+const CODE_WORDS = ['MOON', 'GOLD', 'STAR', 'FIRE', 'WIND', 'ROCK', 'KING', 'LION', 'ROSE', 'WAVE',
+  'FISH', 'SNOW', 'RAIN', 'BIRD', 'MINT', 'SAND', 'COIN', 'DOOR', 'LAKE', 'TREE', 'HERO', 'CAVE', 'MASK', 'GATE'];
+function randomWord() { return CODE_WORDS[(Math.random() * CODE_WORDS.length) | 0]; }
 
 const Net = {
-  role: null,          // 'host' | 'guest'
+  role: null,          // 'host' (A) | 'guest' (B)
   peer: null, conn: null, code: null,
   open: false,
   latency: 0,
   _pingT: 0, _pingSent: 0,
+  _sawUnavailable: false,
   onMessage: () => {},
   onStatus: () => {},
   onPeerOpen: () => {},
@@ -1490,95 +1486,153 @@ const Net = {
     return false;
   },
 
-  /* ---------------- host ---------------- */
-  host(code) {
-    this.role = 'host'; this.code = code;
+  /* Entry point: claim the word, then wait (A) or dial (B). */
+  start(code) {
+    this.code = code;
+    this._sawUnavailable = false;
+    this._resetPeer();
+    return this._tryA(0);
+  },
+
+  _resetPeer() {
+    clearInterval(this._pingT);
+    this.open = false;
+    const c = this.conn, p = this.peer;
+    this.conn = null; this.peer = null;
+    try { if (c) c.close(); } catch (e) {}
+    try { if (p && !p.destroyed) p.destroy(); } catch (e) {}
+  },
+
+  /* ---- A: claim "<word>-a" and wait ---- */
+  _tryA(attempt) {
+    const self = this;
+    const id = PEER_PREFIX + this.code + '-a';
     return new Promise((resolve, reject) => {
       let settled = false;
-      const peer = new Peer(PEER_PREFIX + code, { debug: 0 });
-      this.peer = peer;
+      let peer;
+      try { peer = new Peer(id, { debug: 0 }); } catch (e) { reject(e); return; }
+      self.peer = peer;
+      /* our own previous page may still be releasing the id: try again before
+         deciding we are the second player */
+      const retryOrSwitch = () => {
+        try { peer.destroy(); } catch (e) {}
+        if (self.peer === peer) self.peer = null;
+        if (attempt < 3) setTimeout(() => { self._tryA(attempt + 1).then(resolve, reject); }, 1300);
+        else self._beB().then(resolve, reject);
+      };
       peer.on('open', () => {
-        this._emitStatus('waiting');
-        if (!settled) { settled = true; resolve(code); }
+        if (settled) return;
+        settled = true;
+        self.role = 'host';
+        self._remember('host');
+        self._emitStatus('waiting');
+        resolve({ role: 'host' });
       });
       peer.on('connection', (conn) => {
-        if (this.conn && this.conn.open && this.conn.peer === conn.peer) { try { conn.close(); } catch (e) {} return; }
-        this._attach(conn);
+        if (self.conn && self.conn.open && self.conn.peer === conn.peer) { try { conn.close(); } catch (e) {} return; }
+        self._attach(conn);
       });
       peer.on('error', (err) => {
-        console.warn('peer error', err && err.type, err);
+        const t = err && err.type;
+        console.warn('peer error', t, err);
         if (!settled) {
           settled = true;
+          if (t === 'unavailable-id') { self._sawUnavailable = true; retryOrSwitch(); return; }
           reject(err);
           return;
         }
-        if (err.type === 'network' || err.type === 'server-error' || err.type === 'socket-error') {
-          this._emitStatus('bad', err.type);
-        }
+        if (t === 'unavailable-id') { self._emitStatus('bad', 'id'); return; }
+        if (t === 'network' || t === 'server-error' || t === 'socket-error') self._emitStatus('bad', t);
       });
       peer.on('disconnected', () => {
-        this._emitStatus('bad', 'signaling');
-        setTimeout(() => { try { if (this.peer && !this.peer.destroyed) this.peer.reconnect(); } catch (e) {} }, 1200);
+        if (!settled) return;
+        self._emitStatus('bad', 'signaling');
+        setTimeout(() => { try { if (self.peer && !self.peer.destroyed) self.peer.reconnect(); } catch (e) {} }, 1200);
       });
     });
   },
 
-  /* ---------------- guest ---------------- */
-  join(code) {
-    this.role = 'guest'; this.code = code;
+  /* ---- B: dial A, keep trying every 2s for 90s ---- */
+  _beB() {
+    const self = this;
+    const target = PEER_PREFIX + this.code + '-a';
+    this.role = 'guest';
+    this._remember('guest');
     return new Promise((resolve, reject) => {
-      let settled = false, timer = null;
-      const peer = new Peer({ debug: 0 });
-      this.peer = peer;
-      const fail = (reason) => {
+      let settled = false, timer = null, tries = 0;
+      const deadline = Date.now() + RETRY_WINDOW_MS;
+      let peer;
+      try { peer = new Peer({ debug: 0 }); } catch (e) { reject(e); return; }
+      self.peer = peer;
+      const stop = () => clearTimeout(timer);
+      const fail = (why) => {
         if (settled) return;
         settled = true;
-        clearTimeout(timer);
-        reject(new Error(reason));
+        stop();
+        reject(new Error(why));
       };
-      peer.on('open', () => {
-        this._emitStatus('connecting');
-        const conn = peer.connect(PEER_PREFIX + code, { reliable: true, serialization: 'json' });
-        this._attach(conn);
-        conn.on('open', () => {
-          clearTimeout(timer);
-          if (!settled) { settled = true; resolve(code); }
+      const schedule = () => {
+        if (settled) return;
+        if (Date.now() >= deadline) { fail(self._sawUnavailable ? 'codebusy' : 'notfound'); return; }
+        clearTimeout(timer);
+        timer = setTimeout(dial, RETRY_MS);
+      };
+      function dial() {
+        if (settled) return;
+        tries++;
+        self._emitStatus('trying', String(tries));
+        let conn = null;
+        try { conn = peer.connect(target, { reliable: true, serialization: 'json' }); } catch (e) { conn = null; }
+        if (!conn) { schedule(); return; }
+        self._attach(conn, () => {
+          if (settled) return;
+          settled = true;
+          stop();
+          resolve({ role: 'guest' });
         });
-      });
+      }
+      peer.on('open', () => { self._emitStatus('trying', '1'); dial(); });
       peer.on('error', (err) => {
-        console.warn('peer error', err && err.type, err);
         const t = err && err.type;
-        if (!settled) {
-          if (t === 'peer-unavailable') fail('notfound');
-          else if (t === 'network' || t === 'server-error' || t === 'socket-error') fail('network');
-          else if (t === 'browser-incompatible') fail('browser');
-          else fail('network');
-          return;
-        }
-        if (t === 'peer-unavailable') this._emitStatus('bad', 'gone');
+        console.warn('peer error', t, err);
+        if (t === 'browser-incompatible') { fail('browser'); return; }
+        if (t === 'peer-unavailable') { schedule(); return; }
+        if (t === 'network' || t === 'server-error' || t === 'socket-error') { schedule(); return; }
       });
       peer.on('disconnected', () => {
-        setTimeout(() => { try { if (this.peer && !this.peer.destroyed) this.peer.reconnect(); } catch (e) {} }, 1200);
+        setTimeout(() => { try { if (self.peer && !self.peer.destroyed) self.peer.reconnect(); } catch (e) {} }, 1200);
       });
-      timer = setTimeout(() => fail('timeout'), 14000);
     });
   },
 
-  _attach(conn) {
+  reconnectGuest() {
+    /* the other side dropped: dial the same word again */
+    this._sawUnavailable = false;
+    this._resetPeer();
+    return this._beB();
+  },
+
+  _attach(conn, onOpen) {
     this.conn = conn;
+    let opened = false;
     conn.on('open', () => {
+      if (this.conn !== conn) return;
+      opened = true;
       this.open = true;
       this._emitStatus('ok');
-      this.onPeerOpen(conn);
       this._startPing();
+      this.onPeerOpen(conn);
+      if (onOpen) onOpen();
     });
-    conn.on('data', (msg) => this._recv(msg));
+    conn.on('data', (msg) => { if (this.conn === conn) this._recv(msg); });
     conn.on('close', () => {
+      if (this.conn !== conn) return;
       this.open = false;
       this._emitStatus('closed');
-      this.onPeerGone('closed');
+      if (opened) this.onPeerGone('closed');
     });
     conn.on('error', (e) => {
+      if (this.conn !== conn) return;
       console.warn('conn error', e);
       this._emitStatus('bad', 'conn');
     });
@@ -1599,22 +1653,11 @@ const Net = {
     }, 2000);
   },
 
-  reconnectGuest() {
-    /* guest-side retry against the same room code */
-    return new Promise((resolve, reject) => {
-      try { if (this.peer && !this.peer.destroyed) this.peer.destroy(); } catch (e) {}
-      this.peer = null; this.conn = null; this.open = false;
-      this.join(this.code).then(resolve).catch(reject);
-    });
+  _remember(role) {
+    try { sessionStorage.setItem(SESSION_KEY, JSON.stringify({ code: this.code, role: role })); } catch (e) {}
   },
 
-  destroy() {
-    clearInterval(this._pingT);
-    this.open = false;
-    try { if (this.conn) this.conn.close(); } catch (e) {}
-    try { if (this.peer) this.peer.destroy(); } catch (e) {}
-    this.conn = null; this.peer = null;
-  },
+  destroy() { this._resetPeer(); },
 };
 
 /* =========================================================================
@@ -2738,32 +2781,15 @@ setInterval(() => {
   });
 }, 60);
 
-/* ---------------- room code display ---------------- */
-function showCode(code) {
-  const box = $('roomCode');
-  box.innerHTML = '';
-  code.split('').forEach((c) => {
-    const s = document.createElement('span');
-    s.textContent = c;
-    box.appendChild(s);
-  });
-}
-
 /* ---------------- network status ---------------- */
 Net.onStatus = (st, detail) => {
-  if (st === 'waiting') {
-    $('lobbyPillTxt').textContent = 'مستنيين صاحبك يدخل…';
-    $('lobbyPill').querySelector('.dot').className = 'dot wait';
-  } else if (st === 'ok') {
-    $('lobbyPillTxt').textContent = 'صاحبك وصل ✓';
-    $('lobbyPill').querySelector('.dot').className = 'dot ok';
-  } else if (st === 'connecting') {
-    $('lobbyPillTxt').textContent = 'بنحاول نتصل…';
-    $('lobbyPill').querySelector('.dot').className = 'dot wait';
-  } else if (st === 'bad' || st === 'closed') {
-    $('lobbyPillTxt').textContent = 'الاتصال واقف';
-    $('lobbyPill').querySelector('.dot').className = 'dot bad';
-  }
+  const pill = $('startPill');
+  if (!pill) return;
+  const txt = $('startPillTxt'), dot = pill.querySelector('.dot');
+  if (st === 'waiting') { txt.textContent = 'مستني صاحبك…'; dot.className = 'dot wait'; }
+  else if (st === 'trying') { txt.textContent = 'مستني صاحبك يفتح اللعبة… (بنحاول)'; dot.className = 'dot wait'; }
+  else if (st === 'ok') { txt.textContent = 'صاحبك وصل ✓'; dot.className = 'dot ok'; }
+  else if (st === 'bad' || st === 'closed') { txt.textContent = 'بنحاول نرجع الاتصال…'; dot.className = 'dot wait'; }
 };
 
 Net.onPeerOpen = () => {
@@ -2777,7 +2803,7 @@ Net.onPeerOpen = () => {
     return;
   }
   if (Net.role === 'host') {
-    /* (re)start of a session: go to char select */
+    /* A starts the pre-match: the other phone picks its character */
     Net.send({ t: 'hello' });
     Net.send({ t: 'biome', b: UI.biome });
     enterCharSelect();
@@ -2791,9 +2817,23 @@ function handleDrop() {
   if (G.active) {
     G.paused = true;
     if (Net.role === 'guest') {
-      tryGuestReconnect(0);
+      showOverlay('الاتصال قطع', 'بنحاول نرجع الاتصال بصاحبك…',
+        [{ label: 'خروج', ghost: true, onClick: () => goHome() }], true);
+      Net.reconnectGuest().then(() => {
+        hideOverlay();
+        G.paused = false;
+        Net.send({ t: 'resume' });
+        centerMsg('رجعنا نلعب!', 900);
+      }).catch(() => {
+        hideOverlay();
+        G.active = false; G.paused = false;
+        $('hud').classList.add('hidden');
+        $('controls').classList.add('hidden');
+        showOverlay('مش قادرين نرجع', 'الاتصال بصاحبك اتقطع. اكتب نفس الكلمة تاني وابدأوا من جديد.',
+          [{ label: 'رجوع', onClick: () => goHome() }], false);
+      });
     } else {
-      showOverlay('صاحبك خرج', 'الغرفة مفتوحة ٤٥ ثانية… لو رجع هنكمل من نفس المكان.',
+      showOverlay('صاحبك خرج', 'الساحة مفتوحة ٤٥ ثانية… لو رجع هنكمل من نفس المكان.',
         [{ label: 'إلغاء الماتش', ghost: true, onClick: () => goHome() }], true);
       clearTimeout(UI.hostWaitT);
       UI.hostWaitT = setTimeout(() => {
@@ -2801,32 +2841,22 @@ function handleDrop() {
           G.active = false; G.paused = false;
           $('hud').classList.add('hidden');
           $('controls').classList.add('hidden');
-          showOverlay('خلص الوقت', 'صاحبك مجاش تاني. اعمل غرفة جديدة وابعتله الكود.',
-            [{ label: 'رجوع للبيت', onClick: () => goHome() }], false);
+          showOverlay('خلص الوقت', 'صاحبك مجاش تاني. اكتبوا نفس الكلمة وابدأوا من جديد.',
+            [{ label: 'رجوع', onClick: () => goHome() }], false);
         }
       }, 45000);
     }
-  } else if (UI.screen === 's-chars') {
-    UI.oppReady = false;
-    refreshCharUI();
-    toast('صاحبك خرج من الغرفة');
+    return;
   }
-}
-
-function tryGuestReconnect(n) {
-  if (!G.active) return;
-  showOverlay('الاتصال قطع', n === 0 ? 'بنحاول نرجع الاتصال بصاحبك…' : 'محاولة ' + toAr(n + 1) + ' من ' + toAr(6) + '…',
-    [{ label: 'خروج', ghost: true, onClick: () => goHome() }], true);
-  Net.reconnectGuest().then(() => {
-    hideOverlay();
-    G.paused = false;
-    Net.send({ t: 'resume' });
-    centerMsg('رجعنا نلعب!', 900);
-  }).catch(() => {
-    if (n + 1 < 6) setTimeout(() => tryGuestReconnect(n + 1), 2200);
-    else showOverlay('مش قادرين نرجع', 'الاتصال بصاحبك اتقطع. اعمل غرفة جديدة وابعتله الكود.',
-      [{ label: 'رجوع للبيت', onClick: () => goHome() }], false);
-  });
+  /* before the match: back to the start screen and keep trying on our own */
+  UI.oppReady = false; UI.oppChar = null; UI.myReady = false;
+  showScreen('s-home');
+  if (Net.role === 'guest') {
+    Net._emitStatus('trying');
+    Net.reconnectGuest().catch(() => {});
+  } else {
+    Net._emitStatus('waiting');
+  }
 }
 
 /* ---------------- game messages ---------------- */
@@ -2899,6 +2929,8 @@ function hostStartMatch() {
 }
 function enterCharSelect() {
   UI.myReady = false; UI.oppReady = false;
+  const bw = $('biomeWrap');
+  if (bw) bw.classList.toggle('hidden', Net.role !== 'host');
   refreshCharUI();
   showScreen('s-chars');
 }
@@ -2921,7 +2953,7 @@ function showEnd(win, me, them) {
   showScreen('s-end');
 }
 
-/* ---------------- home / room actions ---------------- */
+/* ---------------- start / room actions ---------------- */
 function goHome() {
   try { Net.send({ t: 'bye' }); } catch (e) {}
   Net.destroy();
@@ -2931,53 +2963,60 @@ function goHome() {
   hideOverlay();
   $('hud').classList.add('hidden');
   $('controls').classList.add('hidden');
-  $('joinErr').textContent = '';
+  $('startErr').textContent = '';
+  $('startPillTxt').textContent = 'اكتب الكلمة وابدأ';
+  $('startPill').querySelector('.dot').className = 'dot wait';
+  $('btnPlay').disabled = false;
+  $('roomInput').value = randomWord();
+  try { sessionStorage.removeItem(SESSION_KEY); } catch (e) {}
+  try { history.replaceState(null, '', location.pathname + location.search); } catch (e) {}
   showScreen('s-home');
 }
 
-function createRoom() {
+let startBusy = false;
+function startPlay() {
+  const word = ($('roomInput').value || '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 4);
+  $('roomInput').value = word;
+  if (word.length !== 4) { $('startErr').textContent = 'الكلمة لازم ٤ حروف/أرقام'; return; }
+  if (startBusy) return;
+  startBusy = true;
   Audio2.init(); Audio2.ui();
-  const code = makeCode(6);
-  UI.code = code;
-  showCode(code);
-  $('lobbyPillTxt').textContent = 'بنجهز الغرفة…';
-  showScreen('s-lobby');
-  $('biomeWrap').classList.remove('hidden');
-  Net.host(code).catch((err) => {
-    const t = err && err.type;
-    if (t === 'unavailable-id') {
-      toast('الكود محجوز، بنجرب كود تاني…');
-      setTimeout(createRoom, 400);
-    } else if (t === 'browser-incompatible') {
-      showOverlay('المتصفح مش مدعوم', 'افتح اللينك من كروم أو سفاري حديث.', [{ label: 'رجوع', onClick: goHome }], false);
-    } else {
-      showOverlay('مش قادرين نعمل الغرفة', 'النت عندك واقع أو سيرفر الاتصال مش راضي يستجيب. جرب تاني بعد لحظة.',
-        [{ label: 'حاول تاني', onClick: () => { hideOverlay(); createRoom(); } },
-         { label: 'رجوع', ghost: true, onClick: goHome }], false);
+  UI.code = word;
+  $('startErr').textContent = '';
+  $('btnPlay').disabled = true;
+  $('startPillTxt').textContent = 'بنحاول نتصل…';
+  $('startPill').querySelector('.dot').className = 'dot wait';
+  try { history.replaceState(null, '', location.pathname + location.search + '#c=' + word); } catch (e) {}
+  try { sessionStorage.setItem(SESSION_KEY, JSON.stringify({ code: word })); } catch (e) {}
+  Net.start(word).then(() => {
+    startBusy = false;
+    $('btnPlay').disabled = false;
+    if (Net.role === 'host') {
+      $('startPillTxt').textContent = 'مستني صاحبك…';
+      $('startPill').querySelector('.dot').className = 'dot wait';
     }
+  }).catch((err) => {
+    startBusy = false;
+    $('btnPlay').disabled = false;
+    const r = (err && (err.message || err.type)) || '';
+    if (r === 'codebusy') $('startErr').textContent = 'الكود ده مستخدم من اتنين تانيين، غيّروا الكلمة';
+    else if (r === 'notfound') $('startErr').textContent = 'مش لاقيين بعض، اتأكدوا إن الاتنين كتبوا نفس الكلمة';
+    else if (r === 'browser') $('startErr').textContent = 'المتصفح مش مدعوم. افتح اللينك من كروم أو سفاري.';
+    else $('startErr').textContent = 'النت واقع أو الاتصال مش راضي يتم. جرب تاني.';
+    $('startPillTxt').textContent = 'لسه مفيش اتصال';
+    $('startPill').querySelector('.dot').className = 'dot bad';
   });
 }
 
-function joinRoom() {
-  Audio2.init(); Audio2.ui();
-  const raw = ($('joinCode').value || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
-  if (raw.length !== 6) { $('joinErr').textContent = 'الكود لازم ٦ حروف/أرقام'; return; }
-  $('joinErr').textContent = '';
-  $('btnDoJoin').disabled = true;
-  showOverlay('بنندخل الغرفة…', 'بنكلم صاحبك على طول…', [], true);
-  Net.join(raw).then(() => {
-    hideOverlay();
-    $('btnDoJoin').disabled = false;
-    enterCharSelect();
-  }).catch((err) => {
-    $('btnDoJoin').disabled = false;
-    hideOverlay();
-    const r = err && err.message;
-    if (r === 'notfound') $('joinErr').textContent = 'مفيش غرفة بالكود ده. اتأكد من الكود وجرب تاني.';
-    else if (r === 'timeout') $('joinErr').textContent = 'صاحبك مش فاتح اللعبة أو الكود غلط. جرب تاني.';
-    else if (r === 'browser') $('joinErr').textContent = 'المتصفح مش مدعوم. افتح اللينك من كروم.';
-    else $('joinErr').textContent = 'النت واقع أو الاتصال مش راضي يتم. جرب تاني.';
-  });
+function copyInviteLink() {
+  const word = ($('roomInput').value || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+  const url = location.origin + location.pathname + '#c=' + word;
+  const done = () => toast('اللينك اتنسخ');
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    navigator.clipboard.writeText(url).then(done).catch(() => toast(url, 3500));
+  } else {
+    toast(url, 3500);
+  }
 }
 
 /* ---------------- boot wiring ---------------- */
@@ -2989,24 +3028,13 @@ function boot() {
   buildCharGrid();
   buildBiomeRow();
 
-  $('btnCreate').onclick = createRoom;
-  $('btnJoin').onclick = () => { Audio2.init(); Audio2.ui(); showScreen('s-join'); setTimeout(() => $('joinCode').focus(), 120); };
-  $('btnJoinBack').onclick = () => showScreen('s-home');
-  $('btnDoJoin').onclick = joinRoom;
-  $('joinCode').addEventListener('input', (e) => {
-    e.target.value = e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 6);
+  $('btnPlay').onclick = startPlay;
+  $('btnCopyLink').onclick = () => { Audio2.ui(); copyInviteLink(); };
+  $('roomInput').addEventListener('input', (e) => {
+    e.target.value = e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 4);
+    $('startErr').textContent = '';
   });
-  $('joinCode').addEventListener('keydown', (e) => { if (e.key === 'Enter') joinRoom(); });
-  $('btnCancelRoom').onclick = goHome;
-  $('btnCopy').onclick = () => {
-    const code = UI.code || '';
-    if (navigator.share) {
-      navigator.share({ text: 'تعالى نلعب ساحة الذهب — كود الغرفة: ' + code, url: location.href }).catch(() => {});
-      return;
-    }
-    if (navigator.clipboard) navigator.clipboard.writeText(code).then(() => toast('الكود اتنسخ'));
-    else toast('الكود: ' + code);
-  };
+  $('roomInput').addEventListener('keydown', (e) => { if (e.key === 'Enter') startPlay(); });
   $('btnReady').onclick = () => {
     if (!UI.myChar || UI.myReady) return;
     UI.myReady = true;
@@ -3023,6 +3051,22 @@ function boot() {
     toast('بنبدأ ماتش جديد…');
   };
   $('btnEndHome').onclick = goHome;
+
+  /* reload / coming back from the background: same word, no typing */
+  const m = /[#&]c=([A-Za-z0-9]{1,4})/.exec(location.hash || '');
+  let saved = null;
+  try { saved = JSON.parse(sessionStorage.getItem(SESSION_KEY) || 'null'); } catch (e) {}
+  const initial = ((m && m[1]) || (saved && saved.code) || '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 4);
+  $('roomInput').value = initial || randomWord();
+  if (initial.length === 4) setTimeout(startPlay, 350);
+
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState !== 'visible') return;
+    try { if (Net.peer && !Net.peer.destroyed && Net.peer.disconnected) Net.peer.reconnect(); } catch (e) {}
+    if (!G.active && Net.role === 'guest' && !Net.open && !startBusy && UI.screen === 's-home') {
+      Net.reconnectGuest().catch(() => {});
+    }
+  });
 
   document.addEventListener('gesturestart', (e) => e.preventDefault());
   window.addEventListener('beforeunload', () => { try { Net.send({ t: 'bye' }); } catch (e) {} });
