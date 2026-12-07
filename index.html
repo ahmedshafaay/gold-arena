@@ -2792,46 +2792,77 @@ Net.onStatus = (st, detail) => {
   else if (st === 'bad' || st === 'closed') { txt.textContent = 'بنحاول نرجع الاتصال…'; dot.className = 'dot wait'; }
 };
 
+function resetMatchState() {
+  G.active = false; G.paused = false; G.ended = false;
+  $('hud').classList.add('hidden');
+  $('controls').classList.add('hidden');
+  hideOverlay();
+}
+
+function hostEnterRoom() {
+  clearTimeout(UI.hostStateT);
+  resetMatchState();
+  Net.send({ t: 'hello' });
+  Net.send({ t: 'biome', b: UI.biome });
+  enterCharSelect();
+}
+
 Net.onPeerOpen = () => {
   hideOverlay();
-  if (G.active) {
-    const wasPaused = G.paused;
-    G.paused = false; Sim.stale = false;
-    Sim.lastInputAt = nowMs(); Sim.lastSnapAt = nowMs();
-    Net.send({ t: 'resume' });
-    if (wasPaused) centerMsg('رجعنا نلعب!', 900);
+  if (Net.role === 'guest') {
+    /* tell A whether this page still has a live match (a reload does not) */
+    Net.send({ t: 'state', inMatch: !!G.active });
     return;
   }
-  if (Net.role === 'host') {
-    /* A starts the pre-match: the other phone picks its character */
-    Net.send({ t: 'hello' });
-    Net.send({ t: 'biome', b: UI.biome });
-    enterCharSelect();
-  }
+  /* A waits for B's state message; if it never comes, treat B as fresh */
+  clearTimeout(UI.hostStateT);
+  UI.hostStateT = setTimeout(() => { if (Net.open) hostEnterRoom(); }, 3000);
 };
 
 Net.onPeerGone = () => { handleDrop(); };
-Sim.onStale = () => { handleDrop(); };
+Sim.onStale = () => { onStaleGap(); };
+
+function reconnectMatch() {
+  clearTimeout(UI.staleT);
+  showOverlay('الاتصال قطع', 'بنحاول نرجع الاتصال بصاحبك…',
+    [{ label: 'خروج', ghost: true, onClick: () => goHome() }], true);
+  Net.reconnectGuest().then(() => {
+    hideOverlay();
+    G.paused = false; Sim.stale = false;
+    Sim.lastInputAt = nowMs(); Sim.lastSnapAt = nowMs();
+    Net.send({ t: 'resume' });
+    centerMsg('رجعنا نلعب!', 900);
+  }).catch(() => {
+    hideOverlay();
+    G.active = false; G.paused = false;
+    $('hud').classList.add('hidden');
+    $('controls').classList.add('hidden');
+    showOverlay('مش قادرين نرجع', 'الاتصال بصاحبك اتقطع. اكتب نفس الكلمة تاني وابدأوا من جديد.',
+      [{ label: 'رجوع', onClick: () => goHome() }], false);
+  });
+}
+
+/* a short gap in the messages is not a lost connection: wait it out before
+   tearing the session down */
+function onStaleGap() {
+  if (!G.active) return;
+  G.paused = true;
+  if (Net.role === 'guest') {
+    showOverlay('الاتصال بطيء', 'بنستنى الشبكة ترجع…',
+      [{ label: 'خروج', ghost: true, onClick: () => goHome() }], true);
+    clearTimeout(UI.staleT);
+    UI.staleT = setTimeout(() => { if (G.active && G.paused) reconnectMatch(); }, 6000);
+  } else {
+    showOverlay('صاحبك بعيد عن الشبكة', 'بنستنى الاتصال يرجع…',
+      [{ label: 'إلغاء الماتش', ghost: true, onClick: () => goHome() }], true);
+  }
+}
 
 function handleDrop() {
   if (G.active) {
     G.paused = true;
     if (Net.role === 'guest') {
-      showOverlay('الاتصال قطع', 'بنحاول نرجع الاتصال بصاحبك…',
-        [{ label: 'خروج', ghost: true, onClick: () => goHome() }], true);
-      Net.reconnectGuest().then(() => {
-        hideOverlay();
-        G.paused = false;
-        Net.send({ t: 'resume' });
-        centerMsg('رجعنا نلعب!', 900);
-      }).catch(() => {
-        hideOverlay();
-        G.active = false; G.paused = false;
-        $('hud').classList.add('hidden');
-        $('controls').classList.add('hidden');
-        showOverlay('مش قادرين نرجع', 'الاتصال بصاحبك اتقطع. اكتب نفس الكلمة تاني وابدأوا من جديد.',
-          [{ label: 'رجوع', onClick: () => goHome() }], false);
-      });
+      reconnectMatch();
     } else {
       showOverlay('صاحبك خرج', 'الساحة مفتوحة ٤٥ ثانية… لو رجع هنكمل من نفس المكان.',
         [{ label: 'إلغاء الماتش', ghost: true, onClick: () => goHome() }], true);
@@ -2862,8 +2893,15 @@ function handleDrop() {
 /* ---------------- game messages ---------------- */
 Net.onMessage = (m) => {
   switch (m.t) {
-    case 's': Sim.onSnapshot(m); break;
-    case 'i': Sim.remoteInput = { x: m.x, y: m.y, a: m.a }; Sim.lastInputAt = nowMs(); Sim.stale = false; break;
+    case 's':
+      Sim.onSnapshot(m);
+      if (G.paused) { G.paused = false; hideOverlay(); }
+      break;
+    case 'i':
+      Sim.remoteInput = { x: m.x, y: m.y, a: m.a };
+      Sim.lastInputAt = nowMs(); Sim.stale = false;
+      if (G.paused) { G.paused = false; hideOverlay(); }
+      break;
     case 'pick':
       UI.oppChar = m.c;
       refreshCharUI();
@@ -2910,6 +2948,18 @@ Net.onMessage = (m) => {
     case 'hello':
       if (Net.role === 'guest') enterCharSelect();
       break;
+    case 'state':
+      if (Net.role !== 'host') break;
+      clearTimeout(UI.hostStateT);
+      if (m.inMatch && G.active) {
+        G.paused = false; Sim.stale = false;
+        Sim.lastInputAt = nowMs(); Sim.lastSnapAt = nowMs();
+        Net.send({ t: 'resume' });
+        centerMsg('رجعنا نلعب!', 900);
+      } else {
+        hostEnterRoom();
+      }
+      break;
     case 'bye':
       break;
   }
@@ -2928,6 +2978,7 @@ function hostStartMatch() {
   Sim.startMatch(seed, biome, h, g);
 }
 function enterCharSelect() {
+  resetMatchState();
   UI.myReady = false; UI.oppReady = false;
   const bw = $('biomeWrap');
   if (bw) bw.classList.toggle('hidden', Net.role !== 'host');
