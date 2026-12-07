@@ -3145,6 +3145,18 @@ function boot() {
   $('roomInput').value = initial || randomWord();
   if (initial.length === 4) setTimeout(startPlay, 350);
 
+  /* a link pasted into an already open page should still join */
+  window.addEventListener('hashchange', () => {
+    const h = /[#&]c=([A-Za-z0-9]{1,4})/.exec(location.hash || '');
+    if (!h) return;
+    const w = h[1].toUpperCase().replace(/[^A-Z0-9]/g, '');
+    if (w.length !== 4) return;
+    if (startBusy || G.active || Net.open) return;
+    if (($('roomInput').value || '').toUpperCase() === w) return;
+    $('roomInput').value = w;
+    startPlay();
+  });
+
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState !== 'visible') return;
     try { if (Net.peer && !Net.peer.destroyed && Net.peer.disconnected) Net.peer.reconnect(); } catch (e) {}
