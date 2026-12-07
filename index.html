@@ -1515,14 +1515,24 @@ const Net = {
       /* our own previous page may still be releasing the id: try again before
          deciding we are the second player */
       const retryOrSwitch = () => {
+        clearTimeout(guard);
         try { peer.destroy(); } catch (e) {}
         if (self.peer === peer) self.peer = null;
         if (attempt < 3) setTimeout(() => { self._tryA(attempt + 1).then(resolve, reject); }, 1300);
         else self._beB().then(resolve, reject);
       };
+      /* the signaling server can go quiet: never leave the button spinning */
+      const guard = setTimeout(() => {
+        if (settled) return;
+        settled = true;
+        try { peer.destroy(); } catch (e) {}
+        if (self.peer === peer) self.peer = null;
+        reject(new Error('network'));
+      }, 12000);
       peer.on('open', () => {
         if (settled) return;
         settled = true;
+        clearTimeout(guard);
         self.role = 'host';
         self._remember('host');
         self._emitStatus('waiting');
@@ -1537,11 +1547,18 @@ const Net = {
         console.warn('peer error', t, err);
         if (!settled) {
           settled = true;
+          clearTimeout(guard);
           if (t === 'unavailable-id') { self._sawUnavailable = true; retryOrSwitch(); return; }
           reject(err);
           return;
         }
-        if (t === 'unavailable-id') { self._emitStatus('bad', 'id'); return; }
+        if (t === 'unavailable-id') {
+          /* someone took the word while we were away (phone slept): come back
+             as the second player instead of sitting on a dead peer */
+          self._emitStatus('bad', 'id');
+          self._rejoinAfterIdLost();
+          return;
+        }
         if (t === 'network' || t === 'server-error' || t === 'socket-error') self._emitStatus('bad', t);
       });
       peer.on('disconnected', () => {
@@ -1565,12 +1582,16 @@ const Net = {
       try { peer = new Peer({ debug: 0 }); } catch (e) { reject(e); return; }
       self.peer = peer;
       const stop = () => clearTimeout(timer);
+      let openGuard = 0;
       const fail = (why) => {
         if (settled) return;
         settled = true;
         stop();
+        clearTimeout(openGuard);
         reject(new Error(why));
       };
+      /* an anonymous peer that never opens must not spin forever either */
+      openGuard = setTimeout(() => { if (!settled && !peer.open) fail('network'); }, 12000);
       const schedule = () => {
         if (settled) return;
         if (Date.now() >= deadline) { fail(self._sawUnavailable ? 'codebusy' : 'notfound'); return; }
@@ -1588,6 +1609,7 @@ const Net = {
           if (settled) return;
           settled = true;
           stop();
+          clearTimeout(openGuard);
           resolve({ role: 'guest' });
         });
       }
@@ -1603,6 +1625,18 @@ const Net = {
         setTimeout(() => { try { if (self.peer && !self.peer.destroyed) self.peer.reconnect(); } catch (e) {} }, 1200);
       });
     });
+  },
+
+  _rejoinAfterIdLost() {
+    if (this._rejoining) return;
+    this._rejoining = true;
+    const code = this.code;
+    this._resetPeer();
+    setTimeout(() => {
+      this._rejoining = false;
+      if (typeof G !== 'undefined' && G.active) reconnectMatch();
+      else this.start(code).catch(() => {});
+    }, 800);
   },
 
   reconnectGuest() {
