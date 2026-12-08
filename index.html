@@ -1481,6 +1481,9 @@ const PAIR_RETRY_MS = 500;
 const PAIR_GIVEUP_MS = 8000;
 const PARTNER_SILENCE_MS = 8000;
 const DEAD_TTL = 45000;
+/* while alone in the lobby, start over on the main broker with a growing delay:
+   a deaf broker session or the backup broker would otherwise leave you waiting forever */
+const EMPTY_BACKOFF_MS = [20000, 40000, 80000, 120000];
 
 function pairTopic(a, b) { return 'goldarena/v2/pair/' + (a < b ? a + '-' + b : b + '-' + a); }
 function randId() { return Math.random().toString(36).slice(2, 8); }
@@ -1495,6 +1498,7 @@ const Net = {
   latency: 0,
   seen: {}, dead: {},
   _presenceT: 0, _tickT: 0, _pairPubT: 0, _pairWaitT: 0, _watchT: 0,
+  _emptySince: 0, _emptyStep: 0,
   _lastPartnerAt: 0,
   onMessage: () => {}, onStatus: () => {}, onPeerOpen: () => {}, onPeerGone: () => {},
 
@@ -1606,6 +1610,16 @@ const Net = {
       if (now - this._lastPartnerAt > PARTNER_SILENCE_MS) this._partnerGone();
       return;
     }
+    if (Object.keys(this.seen).length === 0) {
+      if (!this._emptySince) this._emptySince = now;
+      else if (now - this._emptySince > EMPTY_BACKOFF_MS[Math.min(this._emptyStep, EMPTY_BACKOFF_MS.length - 1)]) {
+        this._emptySince = 0;
+        this._emptyStep += 1;
+        this._emitStatus('server');
+        this.restart();
+        return;
+      }
+    } else { this._emptySince = 0; this._emptyStep = 0; }
     this._tryPair();
   },
 
@@ -1661,6 +1675,7 @@ const Net = {
     this.partner = cand;
     this.role = asHost ? 'host' : 'guest';
     this.open = false;
+    this._emptySince = 0; this._emptyStep = 0;
     this._emitStatus('pairing');
     if (!this.client) return;
     try { this.client.subscribe(pairTopic(this.id, cand), { qos: 0 }); } catch (e) {}
