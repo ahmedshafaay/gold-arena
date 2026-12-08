@@ -2960,6 +2960,12 @@ function onStaleGap() {
   if (!G.active) return;
   G.paused = true;
   showOverlay('الاتصال بطيء', 'بنستنى الشبكة ترجع…', [], true);
+  /* last resort: if nothing arrives for a few seconds, carry on anyway rather than
+     freeze the match behind this overlay */
+  clearTimeout(onStaleGap._t);
+  onStaleGap._t = setTimeout(() => {
+    if (G.active && G.paused) { G.paused = false; Sim.stale = false; hideOverlay(); }
+  }, 4000);
 }
 
 /* ---------------- game messages ---------------- */
@@ -3013,6 +3019,10 @@ Net.onMessage = (m) => {
       break;
     case 'hb':
       Sim.lastSnapAt = nowMs();
+      /* a heartbeat means the partner is still there: never sit paused waiting for each
+         other, which is what two paused pages would do forever */
+      if (G.paused) { G.paused = false; Sim.stale = false; hideOverlay(); }
+      if (Net.role === 'guest' && G.active) Net.send({ t: 'i', x: 0, y: 0, a: 0 });
       break;
     case 'rematch':
       if (Net.role === 'host') hostStartMatch();
