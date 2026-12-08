@@ -2806,11 +2806,19 @@ function refreshWepRow() {
     setKnob(0, 0);
     Input.x = 0; Input.y = 0;
   };
-  stick.addEventListener('pointerdown', (e) => { stick.setPointerCapture(e.pointerId); start(e); e.preventDefault(); });
-  stick.addEventListener('pointermove', (e) => { if (Input.stickActive) { move(e); e.preventDefault(); } });
-  stick.addEventListener('pointerup', (e) => { end(); e.preventDefault(); });
+  stick.addEventListener('pointerdown', (e) => {
+    try { stick.setPointerCapture(e.pointerId); } catch (err) { /* some webviews refuse capture: keep going anyway */ }
+    start(e);
+    if (e.cancelable) e.preventDefault();
+  });
+  stick.addEventListener('pointermove', (e) => { if (Input.stickActive) { move(e); if (e.cancelable) e.preventDefault(); } });
+  stick.addEventListener('pointerup', (e) => { end(); if (e.cancelable) e.preventDefault(); });
   stick.addEventListener('pointercancel', end);
   stick.addEventListener('lostpointercapture', end);
+  /* keep steering when the finger slides off the stick (capture is not always available) */
+  window.addEventListener('pointermove', (e) => { if (Input.stickActive) move(e); }, { passive: true });
+  window.addEventListener('pointerup', () => { if (Input.stickActive) end(); });
+  window.addEventListener('pointercancel', () => { if (Input.stickActive) end(); });
   /* touch fallback for older webviews */
   stick.addEventListener('touchstart', (e) => { if (!window.PointerEvent) { start(e); e.preventDefault(); } }, { passive: false });
   stick.addEventListener('touchmove', (e) => { if (!window.PointerEvent) { move(e); e.preventDefault(); } }, { passive: false });
